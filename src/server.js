@@ -20,9 +20,22 @@ const classify = (err) => {
   const text = `${err.name} ${err.message}`;
   if (/MongoParseError|Invalid (scheme|connection string)|URI/i.test(text)) return 'invalid-uri';
   if (/bad auth|Authentication failed/i.test(text)) return 'authentication';
-  if (/ENOTFOUND|ENODATA|querySrv/i.test(text)) return 'host-not-found';
+  if (/ENOTFOUND|ENODATA/i.test(text)) return 'host-not-found';
+  if (/querySrv|queryTxt|EAI_AGAIN|ESERVFAIL/i.test(text)) return 'dns-lookup-failed';
   return 'unreachable';
 };
+
+// Common copy-and-paste mistakes, named without revealing the value
+const uriProblem = () => {
+  if (!MONGO_URI) return 'missing';
+  if (/["'\s]/.test(MONGO_URI)) return 'quotes-or-spaces';
+  if (/[<>]|your_|your-|xxxxx/i.test(MONGO_URI)) return 'placeholder-left';
+  if (!/^mongodb(\+srv)?:\/\//.test(MONGO_URI)) return 'wrong-prefix';
+  if ((MONGO_URI.match(/@/g) || []).length !== 1) return 'malformed';
+  if (!/^mongodb\+srv:\/\/[^@]+@[^/:@]+\.mongodb\.net(\/|\?|$)/.test(MONGO_URI)) return 'not-an-atlas-address';
+  return null;
+};
+const startedAt = new Date().toISOString();
 
 // Connect to MongoDB, retrying so a database outage does not take the API down
 const connectDB = async () => {
@@ -75,6 +88,8 @@ app.get(['/', '/api/health'], (req, res) => {
     database: databaseReady(),
     databaseConfigured: Boolean(MONGO_URI),
     databaseError: databaseReady() ? null : databaseError,
+    uriProblem: databaseReady() ? null : uriProblem(),
+    startedAt,
     auth: authReady(),
   });
 });
