@@ -14,6 +14,16 @@ const RETRY_MS = 15000;
 // Fail queries at once while disconnected instead of buffering them
 mongoose.set('bufferCommands', false);
 
+// Coarse reason for the health check; never includes the address or credentials
+let databaseError = null;
+const classify = (err) => {
+  const text = `${err.name} ${err.message}`;
+  if (/MongoParseError|Invalid (scheme|connection string)|URI/i.test(text)) return 'invalid-uri';
+  if (/bad auth|Authentication failed/i.test(text)) return 'authentication';
+  if (/ENOTFOUND|ENODATA|querySrv/i.test(text)) return 'host-not-found';
+  return 'unreachable';
+};
+
 // Connect to MongoDB, retrying so a database outage does not take the API down
 const connectDB = async () => {
   if (!MONGO_URI) {
@@ -22,8 +32,10 @@ const connectDB = async () => {
   }
   try {
     await mongoose.connect(MONGO_URI, { serverSelectionTimeoutMS: 10000 });
+    databaseError = null;
     console.log('MongoDB Connected...');
   } catch (err) {
+    databaseError = classify(err);
     console.error(`MongoDB connection error: ${err.message}. Retrying in ${RETRY_MS / 1000}s`);
     setTimeout(connectDB, RETRY_MS).unref();
   }
@@ -58,7 +70,13 @@ app.use(express.json());
 
 // Health check: reports readiness only, never configuration values
 app.get(['/', '/api/health'], (req, res) => {
-  res.json({ status: 'ok', database: databaseReady(), databaseConfigured: Boolean(MONGO_URI), auth: authReady() });
+  res.json({
+    status: 'ok',
+    database: databaseReady(),
+    databaseConfigured: Boolean(MONGO_URI),
+    databaseError: databaseReady() ? null : databaseError,
+    auth: authReady(),
+  });
 });
 
 // Routes
