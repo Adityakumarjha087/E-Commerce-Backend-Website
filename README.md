@@ -1,6 +1,6 @@
-# E-commerce Backend with Razorpay Integration
+# E-commerce Backend with PayPal Integration
 
-This is the backend server for the e-commerce store, handling payment processing with Razorpay.
+This is the backend server for the e-commerce store, handling payment processing with PayPal.
 
 ## Setup Instructions
 
@@ -15,9 +15,12 @@ This is the backend server for the e-commerce store, handling payment processing
    - Update the following variables in `.env`:
      ```
      PORT=5000
-     RAZORPAY_KEY_ID=your_razorpay_key_id
-     RAZORPAY_KEY_SECRET=your_razorpay_key_secret
      NODE_ENV=development
+     MONGO_URI=your_mongodb_connection_string
+     JWT_SECRET=your_long_random_secret
+     JWT_EXPIRE=30d
+     PAYPAL_CLIENT_ID=your_paypal_client_id
+     PAYPAL_CLIENT_SECRET=your_paypal_client_secret
      ```
 
 3. **Start the Development Server**
@@ -28,9 +31,9 @@ This is the backend server for the e-commerce store, handling payment processing
 
 ## Available Endpoints
 
-- `POST /api/payment/orders` - Create a new Razorpay order
-- `POST /api/payment/verify` - Verify a payment
-- `GET /api/test` - Test endpoint to check if the server is running
+- `POST /api/payment/orders` - Create a new PayPal order
+- `POST /api/payment/capture/:orderID` - Capture an approved payment
+- `GET /api/test` - Health check
 
 ## Frontend Integration
 
