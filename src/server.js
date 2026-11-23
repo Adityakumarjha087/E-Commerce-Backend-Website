@@ -1,32 +1,42 @@
 require('dotenv').config();
 const express = require('express');
 const cors = require('cors');
-const path = require('path');
 const mongoose = require('mongoose');
 const checkoutNodeJssdk = require('@paypal/checkout-server-sdk');
 
 const app = express();
 const PORT = process.env.PORT || 5000;
 
-// Connect to MongoDB
+const MONGO_URI =
+  process.env.MONGO_URI || (process.env.NODE_ENV === 'production' ? '' : 'mongodb://localhost:27017/ecommerce');
+const RETRY_MS = 15000;
+
+// Fail queries at once while disconnected instead of buffering them
+mongoose.set('bufferCommands', false);
+
+// Connect to MongoDB, retrying so a database outage does not take the API down
 const connectDB = async () => {
+  if (!MONGO_URI) {
+    console.error('MONGO_URI is not set. Sign-in is unavailable until it is configured.');
+    return;
+  }
   try {
-    await mongoose.connect(process.env.MONGO_URI || 'mongodb://localhost:27017/ecommerce');
+    await mongoose.connect(MONGO_URI, { serverSelectionTimeoutMS: 10000 });
     console.log('MongoDB Connected...');
   } catch (err) {
-    console.error('MongoDB connection error:', err);
-    process.exit(1);
+    console.error(`MongoDB connection error: ${err.message}. Retrying in ${RETRY_MS / 1000}s`);
+    setTimeout(connectDB, RETRY_MS).unref();
   }
 };
 
-// Handle unhandled promise rejections
 process.on('unhandledRejection', (err) => {
   console.error('Unhandled Rejection:', err);
-  // Close server & exit process
-  server.close(() => process.exit(1));
 });
 
 connectDB();
+
+const databaseReady = () => mongoose.connection.readyState === 1;
+const authReady = () => Boolean(process.env.JWT_SECRET) || process.env.NODE_ENV !== 'production';
 
 // CORS Configuration
 const corsOptions = {
@@ -46,8 +56,20 @@ const corsOptions = {
 app.use(cors(corsOptions));
 app.use(express.json());
 
+// Health check: reports readiness only, never configuration values
+app.get(['/', '/api/health'], (req, res) => {
+  res.json({ status: 'ok', database: databaseReady(), databaseConfigured: Boolean(MONGO_URI), auth: authReady() });
+});
+
 // Routes
-app.use('/api/auth', require('./routes/auth'));
+app.use(
+  '/api/auth',
+  (req, res, next) => {
+    if (databaseReady() && authReady()) return next();
+    res.status(503).json({ message: 'Sign-in is temporarily unavailable. Please try again later.' });
+  },
+  require('./routes/auth')
+);
 
 // PayPal configuration
 const configureEnvironment = () => {
@@ -161,14 +183,9 @@ app.post('/api/payment/capture/:orderID', async (req, res) => {
   }
 });
 
-// Serve static files in production
-if (process.env.NODE_ENV === 'production') {
-  app.use(express.static(path.join(__dirname, '../client/build')));
-  
-  app.get('*', (req, res) => {
-    res.sendFile(path.resolve(__dirname, '../client/build', 'index.html'));
-  });
-}
+app.use((req, res) => {
+  res.status(404).json({ error: 'Not found' });
+});
 
 // Error handling
 app.use((err, req, res, next) => {

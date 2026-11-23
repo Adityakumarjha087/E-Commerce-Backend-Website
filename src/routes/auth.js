@@ -4,7 +4,9 @@ const { body, validationResult } = require('express-validator');
 const User = require('../models/User');
 const router = express.Router();
 
-const JWT_SECRET = process.env.JWT_SECRET || 'your-secret-key';
+// The development fallback is never used in production: server.js blocks these
+// routes there unless JWT_SECRET is set.
+const JWT_SECRET = process.env.JWT_SECRET || 'development-only-secret';
 
 // @route   POST api/auth/register
 // @desc    Register a user
@@ -132,6 +134,9 @@ router.get('/user', async (req, res) => {
 
     res.json(user);
   } catch (err) {
+    if (err.name === 'JsonWebTokenError' || err.name === 'TokenExpiredError') {
+      return res.status(401).json({ message: 'Token is not valid' });
+    }
     console.error(err.message);
     res.status(500).send('Server error');
   }
