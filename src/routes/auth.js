@@ -8,6 +8,13 @@ const router = express.Router();
 // routes there unless JWT_SECRET is set.
 const JWT_SECRET = process.env.JWT_SECRET || 'development-only-secret';
 
+// Emails are stored lower-cased (see models/User.js), so look them up the same way.
+const normalizeEmail = (email) => String(email).trim().toLowerCase();
+
+// Signed synchronously so a signing error reaches the route's catch block
+// instead of being thrown inside a callback and crashing the process.
+const signToken = (user) => jwt.sign({ userId: user._id }, JWT_SECRET, { expiresIn: '7d' });
+
 // @route   POST api/auth/register
 // @desc    Register a user
 // @access  Public
@@ -24,7 +31,8 @@ router.post(
       return res.status(400).json({ errors: errors.array() });
     }
 
-    const { name, email, password } = req.body;
+    const { name, password } = req.body;
+    const email = normalizeEmail(req.body.email);
 
     try {
       let user = await User.findOne({ email });
@@ -41,21 +49,7 @@ router.post(
 
       await user.save();
 
-      const payload = {
-        user: {
-          id: user.id
-        }
-      };
-
-      jwt.sign(
-        { userId: user._id },
-        JWT_SECRET,
-        { expiresIn: '7d' },
-        (err, token) => {
-          if (err) throw err;
-          res.json({ token });
-        }
-      );
+      res.json({ token: signToken(user) });
     } catch (err) {
       console.error(err.message);
       res.status(500).send('Server error');
@@ -78,7 +72,8 @@ router.post(
       return res.status(400).json({ errors: errors.array() });
     }
 
-    const { email, password } = req.body;
+    const { password } = req.body;
+    const email = normalizeEmail(req.body.email);
 
     try {
       let user = await User.findOne({ email });
@@ -93,21 +88,7 @@ router.post(
         return res.status(400).json({ message: 'Invalid credentials' });
       }
 
-      const payload = {
-        user: {
-          id: user.id
-        }
-      };
-
-      jwt.sign(
-        { userId: user._id },
-        JWT_SECRET,
-        { expiresIn: '7d' },
-        (err, token) => {
-          if (err) throw err;
-          res.json({ token });
-        }
-      );
+      res.json({ token: signToken(user) });
     } catch (err) {
       console.error(err.message);
       res.status(500).send('Server error');
